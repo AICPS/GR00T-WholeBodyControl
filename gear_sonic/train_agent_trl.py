@@ -142,7 +142,7 @@ def create_manager_env(config, device, args_cli):
                     )
 
     env_instance_cfg.seed = config.seed
-    env_instance_cfg.sim.device = device
+    env_instance_cfg.sim.device = config.get("physics_device", device)
     env_instance_cfg.config["headless"] = args_cli.headless
     env = ManagerBasedRLEnv(
         cfg=env_instance_cfg, render_mode="rgb_array" if not args_cli.headless else None

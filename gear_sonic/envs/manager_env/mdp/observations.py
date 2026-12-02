@@ -1,10 +1,11 @@
 """Observation functions for the manager-based RL environment MDP."""
 
 from __future__ import annotations
+from gear_sonic.utils.lab_compat import asset_view
 
 from typing import TYPE_CHECKING
 
-from isaaclab.utils.math import (
+from gear_sonic.utils.lab_math import (
     matrix_from_quat,
     quat_apply,
     quat_apply_inverse,
@@ -1871,21 +1872,21 @@ def ext_forces(
 
 def joint_pos_wo_hand(env: ManagerBasedEnv, asset_cfg) -> torch.Tensor:
     """Get joint positions excluding hand joints (29 DOF body only)."""
-    asset = env.scene[asset_cfg.name]
+    asset = asset_view(env.scene[asset_cfg.name])
     body_indices = joint_utils.get_body_joint_indices(asset)
     return asset.data.joint_pos[:, body_indices] - asset.data.default_joint_pos[:, body_indices]
 
 
 def joint_vel_wo_hand(env: ManagerBasedEnv, asset_cfg) -> torch.Tensor:
     """Get joint velocities excluding hand joints (29 DOF body only)."""
-    asset = env.scene[asset_cfg.name]
+    asset = asset_view(env.scene[asset_cfg.name])
     body_indices = joint_utils.get_body_joint_indices(asset)
     return asset.data.joint_vel[:, body_indices] - asset.data.default_joint_vel[:, body_indices]
 
 
 def last_action_wo_hand(env: ManagerBasedEnv, asset_cfg) -> torch.Tensor:
     """Get last actions excluding hand joints."""
-    asset = env.scene[asset_cfg.name]
+    asset = asset_view(env.scene[asset_cfg.name])
     body_indices = joint_utils.get_body_joint_indices(asset)
     return env.action_manager.action[:, body_indices]
 

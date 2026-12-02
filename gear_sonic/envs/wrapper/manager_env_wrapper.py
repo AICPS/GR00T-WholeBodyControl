@@ -1,3 +1,4 @@
+from gear_sonic.utils.lab_compat import asset_view
 from typing import TYPE_CHECKING  # noqa: I001
 
 import numpy as np
@@ -219,7 +220,7 @@ class ManagerEnvWrapper:
         if self._body_joint_indices is not None:
             return
 
-        robot = self.env.scene["robot"]
+        robot = asset_view(self.env.scene["robot"])
         self._body_joint_indices = get_body_joint_indices(robot)
         self._hand_joint_indices = get_hand_joint_indices(robot)
 
@@ -238,7 +239,7 @@ class ManagerEnvWrapper:
             self._use_finger_primitive = False
             return
 
-        robot = self.env.scene["robot"]
+        robot = asset_view(self.env.scene["robot"])
         joint_names = robot.joint_names
 
         self._finger_primitive_map = []
@@ -356,8 +357,9 @@ class ManagerEnvWrapper:
     def process_raw_obs(self, obs, flatten_dict_obs):
         new_obs = {
             "actor_obs": obs["policy"],
-            "critic_obs": obs["critic"],
         }
+        if "critic" in obs:
+            new_obs["critic_obs"] = obs["critic"]
         for k, v in obs.items():
             if k not in ["policy", "critic"]:
                 if isinstance(v, dict) and flatten_dict_obs:
@@ -879,7 +881,7 @@ class ManagerEnvWrapper:
         ):
             from isaaclab.sensors import ContactSensor
 
-            sensor: ContactSensor = self.env.scene["object_to_table_contact_sensor"]
+            sensor: ContactSensor = asset_view(self.env.scene["object_to_table_contact_sensor"])
             contact_force = sensor.data.force_matrix_w  # [num_envs, 1, 1, 3]
             force_magnitude = torch.norm(contact_force, dim=-1).sum(dim=(-1, -2))  # [num_envs]
 

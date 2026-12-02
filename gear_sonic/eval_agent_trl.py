@@ -240,6 +240,9 @@ def main(override_config: omegaconf.OmegaConf):
         else:
             args_cli.kit_args = base_kit_args + f" --/renderer/activeGpu={render_gpu_idx}"
 
+        # Allow server GPU and streaming settings without changing policy inputs.
+        args_cli.kit_args += " " + config.get("kit_args", os.environ.get("SONIC_KIT_ARGS", ""))
+
         _lock_path = "/tmp/isaaclab_app_launcher.lock"  # noqa: S108
         with filelock.FileLock(_lock_path):
             app_launcher = AppLauncher(args_cli)
@@ -586,6 +589,27 @@ def main(override_config: omegaconf.OmegaConf):
         callback.on_step_end(args, state, None, env=env, model=model, accelerator=accelerator)
 
     if config.get("run_eval_loop", True):
+        if config.get("inference_only", False):
+            from isaaclab.managers import ObservationManager, RewardManager
+            from gear_sonic.trl.modules.universal_token_modules import UniversalTokenModule
+
+            if callbacks or env.env.recorder_manager.active_terms:
+                raise ValueError("Inference-only mode requires callbacks and recording to be disabled")
+            if (
+                not isinstance(model.policy.actor_module, UniversalTokenModule)
+                or model.policy.input_key != "actor_obs"
+                or list(model.policy.actor_module.proprioception_features) != ["actor_obs"]
+                or env.action_transform_module is not None
+            ):
+                raise ValueError("Inference-only mode supports the reference SONIC actor only")
+
+            # Build without training-only groups after checkpoint dimensions have been resolved.
+            observation_cfg = env.env.cfg.observations.copy()
+            observation_cfg.critic = None
+            env.env.observation_manager = ObservationManager(observation_cfg, env.env)
+            env.env.reward_manager = RewardManager({}, env.env)
+            logger.info("Inference only: rewards and critic observations disabled; reward scores unavailable")
+
         env.set_is_evaluating(True)
         obs_dict = env.reset_all()
         model.eval()
@@ -602,12 +626,41 @@ def main(override_config: omegaconf.OmegaConf):
 
         step_count = 0
         max_render_steps = config.get("max_render_steps", 0)
+        report_progress = max_render_steps > 0 or int(os.environ.get("LIVESTREAM", "0")) > 0
+        total_terminations = 0
+        min_root_height = float("inf")
+        import time
+
+        progress_started = time.perf_counter()
+        inference_elapsed = 0.0
+        step_elapsed = 0.0
+        phase_times = {}
+        if config.get("profile_steps", False):
+            for name, owner, method in [
+                ("physics", env.env.sim, "step"),
+                ("render", env.env.sim, "render"),
+                ("observations", env.env.observation_manager, "compute"),
+                ("commands", env.env.command_manager, "compute"),
+                ("rewards", env.env.reward_manager, "compute"),
+            ]:
+                original = getattr(owner, method)
+                phase_times[name] = 0.0
+
+                def timed(*args, _original=original, _name=name, **kwargs):
+                    started = time.perf_counter()
+                    try:
+                        return _original(*args, **kwargs)
+                    finally:
+                        phase_times[_name] += time.perf_counter() - started
+
+                setattr(owner, method, timed)
 
         run_once = config.get("run_once", False)
         envs_completed = torch.zeros(config.num_envs, dtype=torch.bool, device=device)
 
         with torch.no_grad():
             while True:
+                inference_started = time.perf_counter()
                 policy_model = model.policy
                 value_model = model.value_model
                 policy_model.init_rollout()
@@ -620,18 +673,62 @@ def main(override_config: omegaconf.OmegaConf):
                 step_count += 1
 
                 if max_render_steps > 0 and step_count >= max_render_steps:
-                    logger.info(f"Reached max_render_steps={max_render_steps}. Exiting.")
+                    logger.info(
+                        f"Reached max_render_steps={max_render_steps}. "
+                        f"Total terminations: {total_terminations}; "
+                        f"minimum root height: {min_root_height:.4f} m. Exiting."
+                    )
                     if hasattr(env, "end_render_results"):
                         env.end_render_results()
                     break
 
+                inference_elapsed += time.perf_counter() - inference_started
+                step_started = time.perf_counter()
                 results = env.step(actor_state)
+                step_elapsed += time.perf_counter() - step_started
                 obs_dict, rewards, dones, infos = (
                     results[0],
                     results[1],
                     results[2],
                     results[3],
                 )  # noqa: F841
+
+                if report_progress:
+                    from gear_sonic.utils.lab_compat import as_torch, asset_view
+
+                    robot = asset_view(env.env.scene["robot"])
+                    if not torch.isfinite(robot.data.joint_pos).all() or not torch.isfinite(
+                        robot.data.joint_vel
+                    ).all():
+                        raise RuntimeError("Non-finite robot joint state during evaluation")
+                    total_terminations += int(dones.sum())
+                    if dones.any():
+                        manager = env.env.termination_manager
+                        reasons = {
+                            name: int(manager.get_term(name).sum())
+                            for name in manager.active_terms
+                            if manager.get_term(name).any()
+                        }
+                        logger.info(f"Episode reset at step {step_count}: {reasons}")
+                    root_height = robot.data.root_pos_w[:, 2] - as_torch(env.env.scene.env_origins)[:, 2]
+                    min_root_height = min(min_root_height, float(root_height.min()))
+                    if step_count % 100 == 0:
+                        now = time.perf_counter()
+                        real_time_factor = 100 * env.env.step_dt / (now - progress_started)
+                        progress_started = now
+                        logger.info(
+                            f"Evaluation step {step_count}: finite joint states; "
+                            f"real-time factor {real_time_factor:.2f}x; "
+                            f"inference {inference_elapsed * 10:.1f} ms/step, "
+                            f"simulation/render {step_elapsed * 10:.1f} ms/step; "
+                            f"root position {robot.data.root_pos_w[0].tolist()}; "
+                            f"terminated environments {int(dones.sum())}"
+                        )
+                        inference_elapsed = 0.0
+                        step_elapsed = 0.0
+                        if phase_times:
+                            logger.info(f"Phase host time (ms/control step): { {k: round(v * 10, 2) for k, v in phase_times.items()} }")
+                            phase_times = dict.fromkeys(phase_times, 0.0)
 
                 if eval_step_callbacks:
                     all_want_exit = all(

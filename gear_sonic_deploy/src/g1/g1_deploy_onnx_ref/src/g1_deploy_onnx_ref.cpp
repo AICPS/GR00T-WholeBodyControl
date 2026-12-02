@@ -60,6 +60,7 @@
 #include <chrono>
 #include <unistd.h>
 #include <cstring>
+#include <cstdlib>
 #include <functional>
 #include <unordered_map>
 #include <fstream>
@@ -2215,7 +2216,9 @@ class G1Deploy {
       }
       
       // Initialize ChannelFactory
-      ChannelFactory::Instance()->Init(0, networkInterface);
+      // Simulation sessions can use a separate domain without changing robot defaults.
+      const char* dds_domain = std::getenv("SONIC_DDS_DOMAIN");
+      ChannelFactory::Instance()->Init(dds_domain ? std::stoi(dds_domain) : 0, networkInterface);
 
       // Initialize Dex3 hands (ChannelFactory already initialized above)
       dex3_hands_.initialize("");
@@ -2540,7 +2543,9 @@ class G1Deploy {
       }
 #endif
       else {
-        input_interface_ = std::make_unique<SimpleKeyboard>();
+        const char* enter_start = std::getenv("SONIC_SIM_ENTER_START");
+        input_interface_ = std::make_unique<SimpleKeyboard>(
+            networkInterface == "lo" && enter_start && std::strcmp(enter_start, "1") == 0);
         std::cout << "Initialized keyboard input interface (default)" << std::endl;
         std::cout << "  Initial encoder mode: " << initial_encoder_mode_ << std::endl;
       }

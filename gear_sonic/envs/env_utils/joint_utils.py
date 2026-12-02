@@ -81,5 +81,6 @@ def get_body_joint_indices(asset) -> torch.Tensor:
 
 
 def get_hand_joint_indices(asset) -> torch.Tensor:
-    """Get indices of hand joints (14 DOF) using G1_HAND_JOINTS."""
-    return _get_joint_indices_by_names(asset, G1_HAND_JOINTS, _hand_joint_indices_cache)
+    """Get E2 hand indices when present, otherwise the original dexterous hand indices."""
+    e2_names = [name for name in asset.joint_names if name.startswith(("L_", "R_"))]
+    return _get_joint_indices_by_names(asset, e2_names or G1_HAND_JOINTS, _hand_joint_indices_cache)

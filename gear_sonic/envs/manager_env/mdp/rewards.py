@@ -1,12 +1,13 @@
 """Reward functions for the manager-based RL environment MDP."""
 
 from __future__ import annotations
+from gear_sonic.utils.lab_compat import asset_view
 
 from typing import TYPE_CHECKING
 
 from isaaclab.managers import SceneEntityCfg
 from isaaclab.utils import configclass
-from isaaclab.utils.math import (
+from gear_sonic.utils.lab_math import (
     quat_apply,
     quat_error_magnitude,
     quat_inv,
@@ -121,7 +122,7 @@ def upright_penalty(
         Penalty tensor of shape (num_envs,). Zero when upright, positive when tilted.
     """
     command: TrackingCommand = env.command_manager.get_term(command_name)
-    robot = env.scene["robot"]
+    robot = asset_view(env.scene["robot"])
 
     if body_names is None:
         body_names = [body_name] if body_name else ["pelvis"]
@@ -257,7 +258,7 @@ def energy_consumption(
         robot_name = asset_cfg.get("name", "robot")
     else:
         robot_name = getattr(asset_cfg, "name", "robot")
-    robot = env.scene[robot_name]
+    robot = asset_view(env.scene[robot_name])
     return torch.abs(robot.data.applied_torque * robot.data.joint_vel).sum(dim=-1)
 
 

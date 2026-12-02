@@ -1,12 +1,13 @@
 """Termination conditions for motion-tracking and HOI reinforcement learning environments."""
 
 from __future__ import annotations
+from gear_sonic.utils.lab_compat import asset_view
 
 from collections.abc import Sequence
 import re
 from typing import TYPE_CHECKING
 
-import isaaclab.utils.math as math_utils
+import gear_sonic.utils.lab_math as math_utils
 import torch
 
 if TYPE_CHECKING:
@@ -15,7 +16,7 @@ if TYPE_CHECKING:
 from isaaclab.assets import Articulation, RigidObject
 from isaaclab.managers import ManagerTermBase, SceneEntityCfg, TerminationTermCfg
 from isaaclab.utils import configclass
-from isaaclab.utils.math import (
+from gear_sonic.utils.lab_math import (
     axis_angle_from_quat,
     quat_apply_inverse,
     quat_conjugate,
@@ -145,7 +146,7 @@ def exceeded_anchor_tilt(
     Returns:
         Boolean tensor of shape ``(num_envs,)``.
     """
-    asset: RigidObject | Articulation = env.scene[asset_cfg.name]
+    asset: RigidObject | Articulation = asset_view(env.scene[asset_cfg.name])
     command: TrackingCommand = env.command_manager.get_term(command_name)
     quat_apply_fn = (
         math_utils.quat_apply_inverse

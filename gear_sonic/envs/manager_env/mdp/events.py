@@ -1,6 +1,7 @@
 """Event functions for domain randomization and environment resets in RL training."""
 
 from __future__ import annotations
+from gear_sonic.utils.lab_compat import asset_view
 
 from typing import TYPE_CHECKING, Literal
 
@@ -8,7 +9,7 @@ from isaaclab.assets import Articulation
 from isaaclab.envs.mdp.events import _randomize_prop_by_op
 from isaaclab.managers import SceneEntityCfg
 from isaaclab.utils import configclass
-import isaaclab.utils.math as math_utils
+import gear_sonic.utils.lab_math as math_utils
 import torch
 
 if TYPE_CHECKING:
@@ -54,7 +55,7 @@ def randomize_joint_default_pos(
         distribution: Sampling distribution type.
     """
     # extract the used quantities (to enable type-hinting)
-    asset: Articulation = env.scene[asset_cfg.name]
+    asset: Articulation = asset_view(env.scene[asset_cfg.name])
 
     # save nominal value for export
     asset.data.default_joint_pos_nominal = torch.clone(asset.data.default_joint_pos[0])
@@ -112,7 +113,7 @@ def randomize_rigid_body_com(
         only during the initialization of the environment.
     """
     # extract the used quantities (to enable type-hinting)
-    asset: Articulation = env.scene[asset_cfg.name]
+    asset: Articulation = asset_view(env.scene[asset_cfg.name])
     # resolve environment ids
     if env_ids is None:
         env_ids = torch.arange(env.scene.num_envs, device="cpu")
@@ -131,6 +132,16 @@ def randomize_rigid_body_com(
     rand_samples = math_utils.sample_uniform(
         ranges[:, 0], ranges[:, 1], (len(env_ids), 3), device="cpu"
     ).unsqueeze(1)
+
+    if hasattr(asset, "set_coms_index"):
+        # Lab 3 exposes native XYZW CoM poses; keep these inside its API.
+        raw_asset = asset._asset
+        coms = raw_asset.data.body_com_pose_b.torch.clone()
+        coms[:, body_ids, :3] += rand_samples.to(coms.device)
+        raw_asset.set_coms_index(
+            coms=coms, env_ids=env_ids.to(coms.device), full_data=True
+        )
+        return
 
     # get the current com of the bodies (num_assets, num_bodies)
     coms = asset.root_physx_view.get_coms().clone()

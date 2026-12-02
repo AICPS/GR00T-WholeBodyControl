@@ -124,7 +124,8 @@ class SimpleKeyboard : public InputInterface {
      * individual key-presses can be read without waiting for Enter.
      * The original terminal settings are restored in the destructor.
      */
-    explicit SimpleKeyboard() : InputInterface() {
+    explicit SimpleKeyboard(bool enter_starts_planner = false)
+        : InputInterface(), enter_starts_planner_(enter_starts_planner) {
       tcgetattr(STDIN_FILENO, &old_termios_);
       struct termios new_termios = old_termios_;
       new_termios.c_lflag &= ~(ICANON | ECHO);  // Disable line buffering and echo
@@ -175,6 +176,11 @@ class SimpleKeyboard : public InputInterface {
       // Read keyboard input (using shared buffered reading)
       char ch;
       while (ReadStdinChar(ch)) {
+        if (enter_starts_planner_ && ch == '\n') {
+          start_control = true;
+          use_planner = true;
+          continue;
+        }
         if (use_planner) {
             switch (ch) {
                 case 'r':
@@ -695,6 +701,7 @@ class SimpleKeyboard : public InputInterface {
 
 
   private:
+    const bool enter_starts_planner_;
     struct termios old_termios_;
 };
 

@@ -14,6 +14,12 @@ def wandb_run_exists():
 def import_type_from_str(s):
     module_name, type_name = s.rsplit(".", 1)
     module = importlib.import_module(module_name)
+    if (
+        module_name == "isaaclab.utils.noise"
+        and type_name == "AdditiveUniformNoiseCfg"
+        and not hasattr(module, type_name)
+    ):
+        type_name = "UniformNoiseCfg"
     type_to_import = getattr(module, type_name)
     return type_to_import
 

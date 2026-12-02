@@ -1,6 +1,7 @@
 """Motion tracking command terms for humanoid whole-body control RL environments."""
 
 from __future__ import annotations
+from gear_sonic.utils.lab_compat import asset_view
 
 from collections.abc import Sequence
 import copy
@@ -16,7 +17,7 @@ from isaaclab.markers import VisualizationMarkers, VisualizationMarkersCfg
 from isaaclab.markers.config import DEFORMABLE_TARGET_MARKER_CFG
 import isaaclab.sim as sim_utils
 from isaaclab.utils import configclass
-from isaaclab.utils.math import (
+from gear_sonic.utils.lab_math import (
     matrix_from_quat,
     quat_apply,
     quat_apply_yaw,
@@ -131,7 +132,7 @@ class TrackingCommand(CommandTerm):
 
         self.is_evaluating = False
         self.cmd_body_names = self.cfg.body_names
-        self.robot: Articulation = env.scene[cfg.asset_name]
+        self.robot: Articulation = asset_view(env.scene[cfg.asset_name])
         self.robot_anchor_body_index = self.robot.body_names.index(self.cfg.anchor_body)
         self.motion_anchor_body_index = self.cfg.body_names.index(self.cfg.anchor_body)
         self.vr_3point_body_indices = [
@@ -2853,6 +2854,8 @@ class TrackingCommand(CommandTerm):
         Args:
             env_ids: Environment indices being reset.
         """
+        if isinstance(env_ids, slice):
+            env_ids = torch.arange(self.num_envs, device=self.device)[env_ids]
         self.time_steps[env_ids] = 0
         # Variable frames: resample per-env num_frames at episode reset
         if self.variable_frames_enabled and len(env_ids) > 0:
@@ -3518,7 +3521,7 @@ class ForceTrackingCommand(CommandTerm):
         super().__init__(cfg, env)
 
         self.is_evaluating = False
-        self.robot: Articulation = env.scene[cfg.asset_name]
+        self.robot: Articulation = asset_view(env.scene[cfg.asset_name])
         self.robot_anchor_body_index = self.robot.body_names.index(self.cfg.anchor_body)
         self.motion_anchor_body_index = self.cfg.body_names.index(self.cfg.anchor_body)
 
