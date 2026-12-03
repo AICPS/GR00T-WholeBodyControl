@@ -65,7 +65,7 @@ data_collection = [
     "av>=14.2",
     "opencv-python",
     "lerobot @ git+https://github.com/huggingface/lerobot.git@a445d9c9da6bea99a8972daa4fe1fdd053d711d2",
-    "datasets==3.6.0",
+    "datasets==5.0.1",
     "pyarrow<26",
 ]
 # Camera server: runs on the robot to publish camera frames over ZMQ
